@@ -3,7 +3,7 @@
 // 1. API CONFIGURATION
 // ============================================
 
-const API_BASE_URL = window.location.origin;
+const API_BASE_URL = (window.FEASTLY_API_BASE_URL || window.location.origin).replace(/\/$/, "");
 
 
 // ============================================
@@ -264,6 +264,11 @@ checkoutButton.addEventListener("click", async () => {
             })
         });
 
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            throw new Error("Live order placement is not connected in this preview yet. The menu and demo cart are available.");
+        }
+
         const data = await response.json();
 
         if (!response.ok) {
@@ -326,6 +331,35 @@ homeLink1.addEventListener("click", () => {
 });
 
 
+// Menu category filters work with both the static preview and MongoDB data.
+const menuFilters = document.querySelector(".menu-filters");
+let activeMenuCategory = "all";
+
+function applyMenuFilter() {
+    foodContainer.querySelectorAll(".food-card").forEach(card => {
+        const category = card.dataset.category || "other";
+        card.hidden = activeMenuCategory !== "all" && category !== activeMenuCategory;
+    });
+}
+
+if (menuFilters) {
+    menuFilters.addEventListener("click", event => {
+        const selectedFilter = event.target.closest("[data-filter]");
+        if (!selectedFilter) return;
+
+        activeMenuCategory = selectedFilter.dataset.filter;
+
+        menuFilters.querySelectorAll("[data-filter]").forEach(button => {
+            const isActive = button === selectedFilter;
+            button.classList.toggle("active", isActive);
+            button.setAttribute("aria-pressed", String(isActive));
+        });
+
+        applyMenuFilter();
+    });
+}
+
+
 // ============================================
 // 10. FETCH FOOD DATA FROM BACKEND
 // ============================================
@@ -341,6 +375,10 @@ async function fetchFoods() {
 
         const foods = await response.json();
 
+        if (!Array.isArray(foods) || foods.length === 0) {
+            throw new Error("The API returned an empty menu.");
+        }
+
         foodContainer.replaceChildren();
 
         foods.forEach(food => {
@@ -348,44 +386,59 @@ async function fetchFoods() {
             const foodCard = document.createElement("div");
 
             foodCard.className = "food-card";
-
             foodCard.dataset.name = food.name;
             foodCard.dataset.price = food.price;
+            foodCard.dataset.category = (food.category || "other").toLowerCase();
 
             const image = document.createElement("img");
-
+            image.className = "food-image";
             image.src = food.image || "";
             image.alt = food.name;
+            image.loading = "lazy";
+
+            const details = document.createElement("div");
+            details.className = "food-card-details";
+
+            const category = document.createElement("span");
+            category.className = "food-category";
+            const categoryKey = (food.category || "other").toLowerCase();
+            const categoryLabels = {
+                pizza: "Pizza",
+                burger: "Burgers",
+                pasta: "Pasta",
+                mains: "Chef Special",
+                sides: "Sides",
+                dessert: "Dessert",
+                drinks: "Drinks",
+                salad: "Fresh & Healthy"
+            };
+            category.textContent = categoryLabels[categoryKey] || "Chef Special";
 
             const heading = document.createElement("h3");
-
             heading.textContent = food.name;
 
             const price = document.createElement("p");
-
+            price.className = "food-price";
             price.textContent = `₹${food.price}`;
 
             const addButton = document.createElement("button");
-
             addButton.type = "button";
+            addButton.className = "add-to-cart";
             addButton.textContent = "Add to Cart";
 
-            foodCard.append(
-                image,
-                heading,
-                price,
-                addButton
-            );
-
+            details.append(category, heading, price, addButton);
+            foodCard.append(image, details);
             foodContainer.appendChild(foodCard);
         });
 
+        applyMenuFilter();
+
     } catch (error) {
 
-        console.error("Food fetching error:", error);
-
-        foodContainer.textContent =
-            "Unable to load food items. Please try again later.";
+        // Keep the pre-rendered menu visible when this frontend is hosted
+        // without its Node.js API (for example, on GitHub Pages).
+        console.warn("Food API unavailable; showing the built-in menu preview.", error);
+        applyMenuFilter();
     }
 }
 

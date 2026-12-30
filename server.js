@@ -99,32 +99,40 @@ app.post("/api/orders", async (req, res) => {
             });
         }
 
-        const menu = {
-            "Fresh Salad": 129,
-            "Italian Pasta": 199,
-            "Classic Burger": 159,
-            "Healthy Salad": 139
-        };
-
-        const orderItems = [];
-
         for (const item of items) {
             if (
                 !item ||
                 typeof item.name !== "string" ||
+                !item.name.trim() ||
                 !Number.isInteger(item.quantity) ||
                 item.quantity < 1 ||
-                item.quantity > 20 ||
-                !Object.hasOwn(menu, item.name)
+                item.quantity > 20
             ) {
                 return res.status(400).json({
                     message: "Invalid food item or quantity."
                 });
             }
+        }
+
+        // Look up trusted names and prices from MongoDB; never trust client prices.
+        const foodNames = [...new Set(items.map(item => item.name.trim()))];
+        const foods = await Food.find({ name: { $in: foodNames } }).lean();
+        const foodByName = new Map(foods.map(food => [food.name, food]));
+
+        const orderItems = [];
+
+        for (const item of items) {
+            const food = foodByName.get(item.name.trim());
+
+            if (!food) {
+                return res.status(400).json({
+                    message: `"${item.name}" is not available on the current menu.`
+                });
+            }
 
             orderItems.push({
-                name: item.name,
-                price: menu[item.name],
+                name: food.name,
+                price: food.price,
                 quantity: item.quantity
             });
         }
